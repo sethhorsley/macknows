@@ -346,11 +346,91 @@ struct StreamTextView: View {
     }
 }
 
+// MARK: - Full Disk Access onboarding
+
+func hasFullDiskAccess() -> Bool { query(GRAPH, "select 1", limit: 1).error == nil }
+
+let fdaSettingsURL = URL(string: "x-apple.systempreferences:com.apple.preference.security?Privacy_AllFiles")!
+let runningAsApp = Bundle.main.bundlePath.hasSuffix(".app")
+
+@MainActor func relaunch() {
+    let p = Process()
+    p.executableURL = URL(fileURLWithPath: "/usr/bin/open")
+    p.arguments = ["-n", Bundle.main.bundlePath]
+    try? p.run()
+    NSApp.terminate(nil)
+}
+
+struct AccessOverlay: View {
+    var body: some View {
+        ZStack {
+            Rectangle().fill(.ultraThinMaterial).ignoresSafeArea()
+            VStack(spacing: 20) {
+                Text("MacKnows needs Full Disk Access").font(.title.bold())
+                Text("Apple keeps the knowledge graph in a protected folder. MacKnows only reads it, and nothing leaves your Mac.")
+                    .multilineTextAlignment(.center).foregroundStyle(.secondary).frame(maxWidth: 440)
+
+                if runningAsApp {
+                    VStack(spacing: 6) {
+                        Image(nsImage: NSWorkspace.shared.icon(forFile: Bundle.main.bundlePath))
+                            .resizable().frame(width: 96, height: 96)
+                            .onDrag { NSItemProvider(object: Bundle.main.bundleURL as NSURL) }
+                            .help("Drag me into the Full Disk Access list")
+                        Text("MacKnows").font(.headline)
+                        Label("Drag this icon", systemImage: "hand.draw").font(.caption).foregroundStyle(.secondary)
+                    }
+                    .padding(16)
+                    .background(RoundedRectangle(cornerRadius: 16).strokeBorder(style: StrokeStyle(lineWidth: 2, dash: [6])).foregroundStyle(.tint))
+
+                    VStack(alignment: .leading, spacing: 10) {
+                        step(1, "Click **Open System Settings** below.")
+                        step(2, "Drag the MacKnows icon above into the **Full Disk Access** list. If an old MacKnows entry is there, remove it with **–** first.")
+                        step(3, "Make sure its switch is on, then choose **Quit & Reopen** (or click **Relaunch** here).")
+                    }
+                    .frame(maxWidth: 440, alignment: .leading)
+                } else {
+                    Text("You're running MacKnows from a terminal: give **that terminal app** Full Disk Access, then run it again.")
+                        .multilineTextAlignment(.center).frame(maxWidth: 440)
+                }
+
+                HStack {
+                    Button("Open System Settings") { NSWorkspace.shared.open(fdaSettingsURL) }
+                        .buttonStyle(.borderedProminent).keyboardShortcut(.defaultAction)
+                    if runningAsApp { Button("Relaunch", action: relaunch) }
+                }
+                Text("This screen closes by itself once access is granted.").font(.caption).foregroundStyle(.secondary)
+            }
+            .padding(32)
+            .background(RoundedRectangle(cornerRadius: 20).fill(.background).shadow(radius: 20))
+        }
+    }
+
+    func step(_ n: Int, _ text: LocalizedStringKey) -> some View {
+        HStack(alignment: .firstTextBaseline, spacing: 10) {
+            Text("\(n)").font(.headline).frame(width: 22, height: 22).background(Circle().fill(.tint.opacity(0.2)))
+            Text(text)
+        }
+    }
+}
+
 struct ContentView: View {
     @State private var selection: Selection? = .report(reports[0])
+    @State private var hasAccess = hasFullDiskAccess()
     let sections = reports.map(\.section).reduce(into: [String]()) { if !$0.contains($1) { $0.append($1) } }
 
     var body: some View {
+        browser
+            .id(hasAccess) // reload every view once access arrives
+            .overlay { if !hasAccess { AccessOverlay() } }
+            .task {
+                while !hasAccess {
+                    try? await Task.sleep(for: .seconds(2))
+                    hasAccess = hasFullDiskAccess()
+                }
+            }
+    }
+
+    var browser: some View {
         NavigationSplitView {
             List(selection: $selection) {
                 ForEach(sections, id: \.self) { section in
