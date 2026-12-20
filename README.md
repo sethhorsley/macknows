@@ -15,7 +15,7 @@ Background: [Anatomy of Apple's Personal Knowledge Graph](https://8rank.ai/game/
 brew install --cask sethhorsley/tap/macknows
 ```
 
-Or download `MacKnows-<version>.zip` from [Releases](https://github.com/sethhorsley/macknows/releases). The app is ad-hoc signed, not notarized: if you download it by hand, right-click → Open the first time, or run `xattr -dr com.apple.quarantine /Applications/MacKnows.app`.
+Or download `MacKnows-<version>.zip` from [Releases](https://github.com/sethhorsley/macknows/releases). The app is signed with a Developer ID and notarized by Apple.
 
 Then add MacKnows in **System Settings → Privacy & Security → Full Disk Access**.
 
