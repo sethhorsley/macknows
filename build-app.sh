@@ -1,5 +1,7 @@
 #!/bin/sh
-# Builds a universal, ad-hoc signed MacKnows.app and MacKnows-<version>.zip in this folder.
+# Builds a universal MacKnows.app and MacKnows-<version>.zip in this folder.
+#   SIGN_ID="Developer ID Application: ..."  sign for distribution (default: ad-hoc)
+#   NOTARY_PROFILE=name                      also notarize and staple (xcrun notarytool store-credentials name)
 set -e
 VERSION=${VERSION:-0.1.0}
 ARCHS="--arch arm64 --arch x86_64"
@@ -21,7 +23,17 @@ cat > "$APP/Contents/Info.plist" <<PLIST
   <key>LSMinimumSystemVersion</key><string>15.0</string>
 </dict></plist>
 PLIST
-codesign --force --sign - "$APP"
-ditto -c -k --keepParent "$APP" "MacKnows-$VERSION.zip"
-shasum -a 256 "MacKnows-$VERSION.zip"
+ZIP="MacKnows-$VERSION.zip"
+if [ -n "$SIGN_ID" ]; then
+  codesign --force --options runtime --timestamp --sign "$SIGN_ID" "$APP"
+else
+  codesign --force --sign - "$APP"
+fi
+ditto -c -k --keepParent "$APP" "$ZIP"
+if [ -n "$NOTARY_PROFILE" ]; then
+  xcrun notarytool submit "$ZIP" --keychain-profile "$NOTARY_PROFILE" --wait
+  xcrun stapler staple "$APP"
+  ditto -c -k --keepParent "$APP" "$ZIP"   # re-zip with the stapled ticket
+fi
+shasum -a 256 "$ZIP"
 echo "Add $APP in System Settings > Privacy & Security > Full Disk Access, then open it."
