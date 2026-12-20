@@ -9,6 +9,16 @@ Everything is opened **read-only** and nothing leaves your Mac. The app makes no
 
 Background: [Anatomy of Apple's Personal Knowledge Graph](https://8rank.ai/game/apple-intelligence-personal-knowledge-graph).
 
+![The Graph screen: you at the center, linked to the people you talk to, group chats, family as scored, employers, cities, calendar events, music, Wi-Fi networks and synced devices](docs/screenshots/graph.png)
+
+<p align="center">
+  <img src="docs/screenshots/predicates.png" width="32%" alt="Every kind of fact the knowledge graph stores, with counts">
+  <img src="docs/screenshots/streams.png" width="32%" alt="Biome event streams, largest first">
+  <img src="docs/screenshots/setup.jpg" width="32%" alt="Full Disk Access setup screen">
+</p>
+
+<sub>Screenshots use demo mode (`MACKNOWS_DEMO=1`): real structure, invented names, places, groups and networks.</sub>
+
 ## Install
 
 ```sh
@@ -27,6 +37,7 @@ Requires macOS 15+ and Swift 6 (Xcode or Command Line Tools).
 swift run                  # from a terminal that has Full Disk Access
 ./build-app.sh             # or build MacKnows.app, then grant it Full Disk Access
 swift run MacKnows --check # run every report headless and print row counts
+MACKNOWS_DEMO=1 swift run  # anonymized graph, for screenshots
 ```
 
 These folders are protected by TCC, so the app (or the terminal you start it from) needs **System Settings → Privacy & Security → Full Disk Access**.
@@ -35,6 +46,7 @@ These folders are protected by TCC, so the app (or the terminal you start it fro
 
 | Section | Views |
 |---|---|
+| Overview | **Graph**: you, the people you talk to, group chats, family as scored, employers, cities, calendar, music, Wi-Fi and devices, as one interactive network |
 | Knowledge graph | overview, entities by class, predicates, you, people, Family Sharing, relationships, birthdays, employers, events, withdrawn facts |
 | Inferences | relationship scores (mother/father/partner/…), photo face ages, languages, important people |
 | Communication | interactions by app, by person, by hour, recent |

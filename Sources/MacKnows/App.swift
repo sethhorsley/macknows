@@ -205,7 +205,7 @@ let reports: [Report] = [
 
     // Biome
     Report(section: "Biome", title: "Streams", note: "Raw event streams in ~/Library/Biome, largest first. Pick one under 'Stream text' to see readable strings.") {
-        table(["stream", "MB", "files"], biomeStreams().map { [$0.name, String(format: "%.1f", Double($0.bytes) / 1_048_576), "\($0.files)"] })
+        table(["stream", "MB", "files"], biomeStreams().map { [$0.name, String(format: "%.1f", Double($0.bytes) / 1_048_576), "\($0.files.count)"] })
     },
 ]
 
@@ -257,7 +257,7 @@ func databases() -> [String] {
 
 // MARK: - UI
 
-enum Selection: Hashable { case report(Report), browse, streamText }
+enum Selection: Hashable { case graph, report(Report), browse, streamText }
 
 struct ResultView: View {
     let title: String
@@ -477,7 +477,9 @@ struct AccessOverlay: View {
 }
 
 struct ContentView: View {
-    @State private var selection: Selection? = .report(reports[0])
+    /// MACKNOWS_START="<screen title>" opens on that screen (used for README screenshots).
+    @State private var selection: Selection? = ProcessInfo.processInfo.environment["MACKNOWS_START"]
+        .flatMap { t in reports.first { $0.title == t }.map(Selection.report) } ?? .graph
     @State private var hasAccess = hasFullDiskAccess()
     let sections = reports.map(\.section).reduce(into: [String]()) { if !$0.contains($1) { $0.append($1) } }
 
@@ -497,6 +499,7 @@ struct ContentView: View {
     var browser: some View {
         NavigationSplitView {
             List(selection: $selection) {
+                Section("Overview") { Label("Graph", systemImage: "point.3.connected.trianglepath.dotted").tag(Selection.graph) }
                 ForEach(sections, id: \.self) { section in
                     Section(section) {
                         ForEach(reports.filter { $0.section == section }) { r in Text(r.title).tag(Selection.report(r)) }
@@ -508,6 +511,7 @@ struct ContentView: View {
             .navigationSplitViewColumnWidth(min: 200, ideal: 220)
         } detail: {
             switch selection {
+            case .graph: GraphView()
             case .report(let r): ResultView(title: r.title, note: r.note, load: r.run)
             case .browse: BrowseView()
             case .streamText: StreamTextView()
@@ -520,6 +524,8 @@ struct ContentView: View {
 @main
 struct MacKnowsApp: App {
     init() {
+        // `MacKnows --graph-json`: print the graph screen's data and exit.
+        if CommandLine.arguments.contains("--graph-json") { print(buildGraphJSON() ?? "null"); exit(0) }
         // `MacKnows --check`: run every report headless, print row counts, exit non-zero on any error.
         if CommandLine.arguments.contains("--check") {
             var failed = false
@@ -531,6 +537,9 @@ struct MacKnowsApp: App {
             let st = streamText(biomeStreams().first?.name ?? "")
             print("\(st.error == nil ? "ok  " : "FAIL") Biome/Stream text: \(st.error ?? "\(st.rows.count) rows")")
             print("ok   databases: \(databases().count)")
+            let graph = buildGraphJSON()
+            print("\(graph == nil ? "FAIL" : "ok  ") Graph: \(graph.map { "\($0.count) bytes of JSON" } ?? "could not build")")
+            failed = failed || graph == nil
             exit(failed || st.error != nil ? 1 : 0)
         }
         // Lets `swift run` show a normal windowed app.

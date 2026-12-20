@@ -8,7 +8,10 @@ ARCHS="--arch arm64 --arch x86_64"
 swift build -c release $ARCHS
 BIN=$(swift build -c release $ARCHS --show-bin-path)/MacKnows
 APP=MacKnows.app
-rm -rf "$APP" && mkdir -p "$APP/Contents/MacOS"
+rm -rf "$APP" && mkdir -p "$APP/Contents/MacOS" "$APP/Contents/Resources"
+ICONSET=$(mktemp -d)/AppIcon.iconset
+swift scripts/make-icon.swift assets/AppIcon-source.heic "$ICONSET"
+iconutil -c icns "$ICONSET" -o "$APP/Contents/Resources/AppIcon.icns"
 cp "$BIN" "$APP/Contents/MacOS/"
 # swift build bakes in rpaths to this machine's toolchains; XProtect blocks binaries with them.
 otool -l "$APP/Contents/MacOS/MacKnows" | awk '/LC_RPATH/{r=1} r&&/ path /{print $2; r=0}' | sort -u | grep -v '^/usr/lib/swift$' |
@@ -20,6 +23,7 @@ cat > "$APP/Contents/Info.plist" <<PLIST
   <key>CFBundleName</key><string>MacKnows</string>
   <key>CFBundleIdentifier</key><string>com.sethhorsley.macknows</string>
   <key>CFBundleExecutable</key><string>MacKnows</string>
+  <key>CFBundleIconFile</key><string>AppIcon</string>
   <key>CFBundlePackageType</key><string>APPL</string>
   <key>CFBundleShortVersionString</key><string>$VERSION</string>
   <key>CFBundleVersion</key><string>$VERSION</string>
