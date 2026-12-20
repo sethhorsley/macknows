@@ -10,6 +10,9 @@ BIN=$(swift build -c release $ARCHS --show-bin-path)/MacKnows
 APP=MacKnows.app
 rm -rf "$APP" && mkdir -p "$APP/Contents/MacOS"
 cp "$BIN" "$APP/Contents/MacOS/"
+# swift build bakes in rpaths to this machine's toolchains; XProtect blocks binaries with them.
+otool -l "$APP/Contents/MacOS/MacKnows" | awk '/LC_RPATH/{r=1} r&&/ path /{print $2; r=0}' | sort -u | grep -v '^/usr/lib/swift$' |
+  while read -r p; do install_name_tool -delete_rpath "$p" "$APP/Contents/MacOS/MacKnows"; done
 cat > "$APP/Contents/Info.plist" <<PLIST
 <?xml version="1.0" encoding="UTF-8"?>
 <!DOCTYPE plist PUBLIC "-//Apple//DTD PLIST 1.0//EN" "http://www.apple.com/DTDs/PropertyList-1.0.dtd">
