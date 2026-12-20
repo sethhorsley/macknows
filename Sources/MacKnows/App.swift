@@ -348,7 +348,10 @@ struct StreamTextView: View {
 
 // MARK: - Full Disk Access onboarding
 
-func hasFullDiskAccess() -> Bool { query(GRAPH, "select 1", limit: 1).error == nil }
+/// MACKNOWS_FORCE_ONBOARDING=1 shows the setup screen even with access, for testing it.
+func hasFullDiskAccess() -> Bool {
+    ProcessInfo.processInfo.environment["MACKNOWS_FORCE_ONBOARDING"] == nil && query(GRAPH, "select 1", limit: 1).error == nil
+}
 
 let fdaSettingsURL = URL(string: "x-apple.systempreferences:com.apple.preference.security?Privacy_AllFiles")!
 let runningAsApp = Bundle.main.bundlePath.hasSuffix(".app")
@@ -361,40 +364,107 @@ let runningAsApp = Bundle.main.bundlePath.hasSuffix(".app")
     NSApp.terminate(nil)
 }
 
+/// Frame (in Cocoa screen coordinates) of the frontmost System Settings window, if one is on screen.
+func settingsWindowFrame() -> NSRect? {
+    guard let list = CGWindowListCopyWindowInfo([.optionOnScreenOnly, .excludeDesktopElements], kCGNullWindowID) as? [[String: Any]],
+          let primaryHeight = NSScreen.screens.first?.frame.height else { return nil }
+    for w in list where (w[kCGWindowLayer as String] as? Int) == 0 {
+        guard let pid = w[kCGWindowOwnerPID as String] as? pid_t,
+              NSRunningApplication(processIdentifier: pid)?.bundleIdentifier == "com.apple.systempreferences",
+              let bounds = w[kCGWindowBounds as String], let r = CGRect(dictionaryRepresentation: bounds as! CFDictionary),
+              r.height > 200 else { continue }
+        return NSRect(x: r.minX, y: primaryHeight - r.maxY, width: r.width, height: r.height)
+    }
+    return nil
+}
+
+/// Floating "drag me" panel pinned under the System Settings window.
+@MainActor final class SettingsHelper {
+    static let shared = SettingsHelper()
+    private var panel: NSPanel?
+    private var timer: Timer?
+    private var waited = 0
+
+    func start() {
+        NSWorkspace.shared.open(fdaSettingsURL)
+        guard runningAsApp else { return }
+        stop()
+        timer = Timer.scheduledTimer(withTimeInterval: 0.25, repeats: true) { _ in MainActor.assumeIsolated { SettingsHelper.shared.tick() } }
+    }
+
+    func stop() {
+        timer?.invalidate(); timer = nil; waited = 0
+        panel?.close(); panel = nil
+    }
+
+    private func tick() {
+        guard let frame = settingsWindowFrame() else {
+            // Settings closed after we showed up, or never appeared: give up.
+            waited += 1
+            if panel != nil || waited > 60 { stop() }
+            return
+        }
+        let p = panel ?? makePanel()
+        panel = p
+        let size = p.frame.size
+        var origin = NSPoint(x: frame.midX - size.width / 2, y: frame.minY - size.height - 10)
+        // No room below the window: sit inside its bottom edge instead.
+        if let visible = NSScreen.screens.first(where: { $0.frame.intersects(frame) })?.visibleFrame, origin.y < visible.minY {
+            origin.y = frame.minY + 16
+        }
+        p.setFrameOrigin(origin)
+        p.orderFrontRegardless()
+    }
+
+    private func makePanel() -> NSPanel {
+        let host = NSHostingView(rootView: DragHelperView())
+        host.frame.size = host.fittingSize
+        let p = NSPanel(contentRect: host.frame, styleMask: [.borderless, .nonactivatingPanel], backing: .buffered, defer: false)
+        p.contentView = host
+        p.isOpaque = false
+        p.backgroundColor = .clear
+        p.hasShadow = true
+        p.level = .floating
+        p.hidesOnDeactivate = false
+        p.collectionBehavior = [.canJoinAllSpaces, .fullScreenAuxiliary]
+        return p
+    }
+}
+
+struct DragHelperView: View {
+    var body: some View {
+        HStack(spacing: 14) {
+            Image(nsImage: NSWorkspace.shared.icon(forFile: Bundle.main.bundlePath))
+                .resizable().frame(width: 64, height: 64)
+                .onDrag { NSItemProvider(object: Bundle.main.bundleURL as NSURL) }
+                .help("Drag me into the Full Disk Access list")
+            VStack(alignment: .leading, spacing: 4) {
+                Label("Drag MacKnows into the list above", systemImage: "arrow.up").font(.headline)
+                Text("Remove any old MacKnows entry with **–** first.\nThen switch it on and choose **Quit & Reopen**.")
+                    .font(.callout).foregroundStyle(.secondary)
+            }
+            Button { SettingsHelper.shared.stop() } label: { Image(systemName: "xmark.circle.fill") }
+                .buttonStyle(.plain).foregroundStyle(.secondary).frame(maxHeight: .infinity, alignment: .top)
+        }
+        .padding(16)
+        .fixedSize()
+        .background(RoundedRectangle(cornerRadius: 16).fill(.regularMaterial))
+        .overlay(RoundedRectangle(cornerRadius: 16).strokeBorder(.tint, style: StrokeStyle(lineWidth: 2, dash: [6])))
+    }
+}
+
 struct AccessOverlay: View {
     var body: some View {
         ZStack {
             Rectangle().fill(.ultraThinMaterial).ignoresSafeArea()
-            VStack(spacing: 20) {
+            VStack(spacing: 16) {
                 Text("MacKnows needs Full Disk Access").font(.title.bold())
-                Text("Apple keeps the knowledge graph in a protected folder. MacKnows only reads it, and nothing leaves your Mac.")
-                    .multilineTextAlignment(.center).foregroundStyle(.secondary).frame(maxWidth: 440)
-
-                if runningAsApp {
-                    VStack(spacing: 6) {
-                        Image(nsImage: NSWorkspace.shared.icon(forFile: Bundle.main.bundlePath))
-                            .resizable().frame(width: 96, height: 96)
-                            .onDrag { NSItemProvider(object: Bundle.main.bundleURL as NSURL) }
-                            .help("Drag me into the Full Disk Access list")
-                        Text("MacKnows").font(.headline)
-                        Label("Drag this icon", systemImage: "hand.draw").font(.caption).foregroundStyle(.secondary)
-                    }
-                    .padding(16)
-                    .background(RoundedRectangle(cornerRadius: 16).strokeBorder(style: StrokeStyle(lineWidth: 2, dash: [6])).foregroundStyle(.tint))
-
-                    VStack(alignment: .leading, spacing: 10) {
-                        step(1, "Click **Open System Settings** below.")
-                        step(2, "Drag the MacKnows icon above into the **Full Disk Access** list. If an old MacKnows entry is there, remove it with **–** first.")
-                        step(3, "Make sure its switch is on, then choose **Quit & Reopen** (or click **Relaunch** here).")
-                    }
-                    .frame(maxWidth: 440, alignment: .leading)
-                } else {
-                    Text("You're running MacKnows from a terminal: give **that terminal app** Full Disk Access, then run it again.")
-                        .multilineTextAlignment(.center).frame(maxWidth: 440)
-                }
-
+                Text(runningAsApp
+                     ? "Apple keeps the knowledge graph in a protected folder. MacKnows only reads it, and nothing leaves your Mac.\n\nClick below: System Settings opens with MacKnows ready to drag into the list."
+                     : "You're running MacKnows from a terminal: give **that terminal app** Full Disk Access, then run it again.")
+                    .multilineTextAlignment(.center).foregroundStyle(.secondary).frame(maxWidth: 420)
                 HStack {
-                    Button("Open System Settings") { NSWorkspace.shared.open(fdaSettingsURL) }
+                    Button("Open System Settings") { SettingsHelper.shared.start() }
                         .buttonStyle(.borderedProminent).keyboardShortcut(.defaultAction)
                     if runningAsApp { Button("Relaunch", action: relaunch) }
                 }
@@ -402,13 +472,6 @@ struct AccessOverlay: View {
             }
             .padding(32)
             .background(RoundedRectangle(cornerRadius: 20).fill(.background).shadow(radius: 20))
-        }
-    }
-
-    func step(_ n: Int, _ text: LocalizedStringKey) -> some View {
-        HStack(alignment: .firstTextBaseline, spacing: 10) {
-            Text("\(n)").font(.headline).frame(width: 22, height: 22).background(Circle().fill(.tint.opacity(0.2)))
-            Text(text)
         }
     }
 }
@@ -427,6 +490,7 @@ struct ContentView: View {
                     try? await Task.sleep(for: .seconds(2))
                     hasAccess = hasFullDiskAccess()
                 }
+                SettingsHelper.shared.stop()
             }
     }
 
