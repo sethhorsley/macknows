@@ -9,7 +9,17 @@ Everything is opened **read-only** and nothing leaves your Mac. The app makes no
 
 Background: [Anatomy of Apple's Personal Knowledge Graph](https://8rank.ai/game/apple-intelligence-personal-knowledge-graph).
 
-## Run
+## Install
+
+```sh
+brew install --cask sethhorsley/tap/macknows
+```
+
+Or download `MacKnows-<version>.zip` from [Releases](https://github.com/sethhorsley/macknows/releases). The app is ad-hoc signed, not notarized: if you download it by hand, right-click → Open the first time, or run `xattr -dr com.apple.quarantine /Applications/MacKnows.app`.
+
+Then add MacKnows in **System Settings → Privacy & Security → Full Disk Access**.
+
+## Build from source
 
 Requires macOS 15+ and Swift 6 (Xcode or Command Line Tools).
 
