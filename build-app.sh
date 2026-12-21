@@ -1,5 +1,5 @@
 #!/bin/sh
-# Builds a universal MacKnows.app and MacKnows-<version>.zip in this folder.
+# Builds a universal MacKnows.app plus MacKnows-<version>.zip and .dmg in this folder.
 #   SIGN_ID="Developer ID Application: ..."  sign for distribution (default: ad-hoc)
 #   NOTARY_PROFILE=name                      also notarize and staple (xcrun notarytool store-credentials name)
 set -e
@@ -42,5 +42,21 @@ if [ -n "$NOTARY_PROFILE" ]; then
   xcrun stapler staple "$APP"
   ditto -c -k --keepParent "$APP" "$ZIP"   # re-zip with the stapled ticket
 fi
-shasum -a 256 "$ZIP"
+DMG="MacKnows-$VERSION.dmg"
+STAGE=$(mktemp -d)
+ditto "$APP" "$STAGE/$APP"
+ln -s /Applications "$STAGE/Applications"
+mkdir "$STAGE/.background"
+swift scripts/make-dmg-background.swift "$STAGE/.background/background.tiff"
+# Saved Finder layout: 600x400 window, 128pt icons at (150,200) and (450,200), background picture.
+# It refers to the volume name MacKnows and .background/background.tiff, so keep those names.
+cp assets/dmg-DS_Store "$STAGE/.DS_Store"
+hdiutil create -volname MacKnows -srcfolder "$STAGE" -fs HFS+ -format UDZO -ov "$DMG"
+rm -rf "$STAGE"
+if [ -n "$SIGN_ID" ]; then codesign --timestamp --sign "$SIGN_ID" "$DMG"; fi
+if [ -n "$NOTARY_PROFILE" ]; then
+  xcrun notarytool submit "$DMG" --keychain-profile "$NOTARY_PROFILE" --wait
+  xcrun stapler staple "$DMG"
+fi
+shasum -a 256 "$ZIP" "$DMG"
 echo "Add $APP in System Settings > Privacy & Security > Full Disk Access, then open it."
